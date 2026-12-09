@@ -193,6 +193,58 @@ defmodule VBT.ValidationTest do
       assert [{"does not match confirmation", _}] = field_errors(changeset, :users)
     end
 
+    test "returns errors of typed fields from has_one-like assoc" do
+      item_spec = {:map, status: {:enum, ~w/open closed/a}, ids: {:array, :integer}}
+      data = %{"item" => %{"status" => "unknown", "ids" => ["x"]}}
+
+      assert {:error, changeset} = Validation.normalize(data, item: item_spec)
+      item_errors = field_errors(changeset, :item)
+
+      assert {"is invalid", [path: [:status]]} in item_errors
+      assert {"is invalid", [path: [:ids]]} in item_errors
+    end
+
+    test "returns errors of typed fields from has_many-like assoc" do
+      item_spec = {:map, status: {:enum, ~w/open closed/a}}
+      data = %{"items" => [%{"status" => "open"}, %{"status" => "unknown"}]}
+
+      assert {:error, changeset} = Validation.normalize(data, items: {:array, item_spec})
+      assert [{"is invalid", [path: [1, :status]]}] = field_errors(changeset, :items)
+    end
+
+    test "returns errors from deeply nested assoc" do
+      order_item_spec = {:map, quantity: {:integer, required: true}}
+      order_spec = {:map, order_items: {:array, order_item_spec}}
+      data = %{"order" => %{"order_items" => [%{"quantity" => "1"}, %{}]}}
+
+      assert {:error, changeset} = Validation.normalize(data, order: order_spec)
+
+      assert [{"can't be blank", [path: [:order_items, 1, :quantity]]}] =
+               field_errors(changeset, :order)
+    end
+
+    test "interpolates error message values in a nested assoc" do
+      user_spec = {
+        :map,
+        {
+          [name: :string, role: :string],
+          validate: fn changeset ->
+            changeset
+            |> Ecto.Changeset.validate_length(:name, min: 3)
+            |> Ecto.Changeset.validate_inclusion(:role, ~w/admin user/)
+          end
+        }
+      }
+
+      data = %{"user" => %{"name" => "ab", "role" => "guest"}}
+
+      assert {:error, changeset} = Validation.normalize(data, user: user_spec)
+      user_errors = field_errors(changeset, :user)
+
+      assert {"should be at least 3 character(s)", [path: [:name]]} in user_errors
+      assert {"is invalid", [path: [:role]]} in user_errors
+    end
+
     test "has_many-like assoc must be a list" do
       order_item_spec = {:map, product_id: :integer, quantity: :integer}
       order_spec = [user_id: :integer, order_items: {:array, order_item_spec}]

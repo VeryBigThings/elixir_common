@@ -294,8 +294,12 @@ defmodule VBT.Validation do
 
   defp field_errors(changeset) do
     Changeset.traverse_errors(changeset, fn {msg, opts} ->
+      # Only interpolate values which are referenced in the message. Other values (e.g. `:type`,
+      # `:path`, or `:enum`) are not necessarily convertible to string.
       error =
-        Enum.reduce(opts, msg, fn {key, value}, acc ->
+        opts
+        |> Stream.filter(fn {key, _value} -> String.contains?(msg, "%{#{key}}") end)
+        |> Enum.reduce(msg, fn {key, value}, acc ->
           String.replace(acc, "%{#{key}}", to_string(value))
         end)
 
